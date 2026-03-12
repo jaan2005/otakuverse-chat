@@ -185,7 +185,7 @@ export default function App() {
   const [editingCharId, setEditingCharId] = useState<string | null>(null);
   const [newCharData, setNewCharData] = useState({ name: '', description: '', imageUrl: '' });
 
-  const [hasLoaded, setHasLoaded] = useState(false); // NEW: Track if storage is loaded
+  const [hasLoaded, setHasLoaded] = useState(false); // Track if storage is loaded
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -617,6 +617,9 @@ export default function App() {
       })
     });
     
+    // NEW: Catch OpenRouter rate limits gracefully
+    if (response.status === 429) throw new Error("RATE_LIMIT");
+    
     const data = await response.json();
     if (data.error) throw new Error(data.error.message || "OpenRouter Error");
     return data.choices[0].message.content;
@@ -640,6 +643,9 @@ export default function App() {
         "max_tokens": 1024
       })
     });
+
+    // NEW: Catch Groq rate limits gracefully (The 429 Error)
+    if (response.status === 429) throw new Error("RATE_LIMIT");
 
     const data = await response.json();
     if (data.error) throw new Error(data.error.message || "Groq Error");
@@ -665,7 +671,8 @@ export default function App() {
         4. Do NOT spoil events beyond your "Current Timeline Knowledge".
       `;
 
-      const recentHistory = currentMessages.slice(-50);
+      // NEW: Sliding Window. We only send the last 6 messages to save massive amounts of tokens!
+      const recentHistory = currentMessages.slice(-6);
 
       if (apiKey) {
         return await callOpenRouter(userMessage, systemPrompt, recentHistory);
@@ -685,7 +692,14 @@ export default function App() {
 
     } catch (error) {
       console.error("AI Error:", error);
-      return `*System Error*: ${(error as Error).message}.`;
+      
+      const msg = (error as Error).message;
+      // NEW: Catch our specific RATE_LIMIT error and display a graceful user message
+      if (msg === "RATE_LIMIT" || msg.includes("429")) {
+         return `*(System: ${selectedChar.name} is overwhelmed with messages right now! Give them a few seconds to catch their breath before sending another message.)* ⏳`;
+      }
+      
+      return `*System Error*: ${msg}.`;
     }
   };
 
